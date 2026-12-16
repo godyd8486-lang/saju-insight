@@ -240,6 +240,13 @@
   @media (prefers-color-scheme: dark){ .kit-banner a.kit-link{border-color:#e8edf5;color:#e8edf5} }
   .kit-banner .kit-price{font-weight:800;color:var(--accent)}
 
+  .card-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(13,18,32,.82)}
+  .card-overlay .co-box{background:var(--surface);border-radius:18px;padding:14px;max-width:min(92vw,440px);max-height:92vh;overflow:auto;text-align:center}
+  .card-overlay img{width:100%;height:auto;border-radius:12px;display:block}
+  .card-overlay p{margin:10px 2px 0;font-size:13px;line-height:1.55;color:var(--ink)}
+  .card-overlay button{margin-top:10px;min-height:44px;width:100%;border-radius:11px;border:1.5px solid var(--indigo);background:transparent;color:var(--indigo);font-family:inherit;font-size:14px;font-weight:800;cursor:pointer}
+  @media (prefers-color-scheme: dark){ .card-overlay button{border-color:#e8edf5;color:#e8edf5} }
+
   footer{margin-top:26px;color:var(--muted);font-size:12.5px;line-height:1.7;padding:0 4px}
   footer .legal{display:block;color:var(--ink);font-weight:700;font-size:13px;margin-bottom:6px}
   footer .privacy{display:block;margin-top:6px}
@@ -691,6 +698,11 @@ function glyphHTML(stemOrBranch, isStem){
     '<small><span class="g-read">' + o.n + ' · ' + read + '</span>' +
     '<span class="g-el">' + el.n + '(' + el.h + ') ' + el.en + '</span></small></div>';
 }
+function josa(word, withBatchim, without){
+  var code = String(word).charCodeAt(String(word).length - 1) - 0xAC00;
+  if(code < 0 || code > 11171) return without;
+  return (code % 28) ? withBatchim : without;
+}
 function sipsinLabel(name){
   if(name === "일간") return '일간<small>日干 · Day Master</small>';
   var info = SIPSIN_INFO[name];
@@ -710,8 +722,8 @@ function seunDetailHTML(r, idx){
       '<div><span class="k">천간 십신</span><b>' + y.stemSipsin + '(' + info.h + ')</b> · ' + info.en + '</div>' +
       '<div><span class="k">지지 십신</span><b>' + y.branchSipsin + '(' + bInfo.h + ')</b> · ' + bInfo.en + '</div>' +
     '</div>' +
-    '<p><b>핵심 키워드: ' + info.key + '</b> — 천간 ' + y.stemSipsin + '은 ' + SIPSIN_FLOW[y.stemSipsin] + '로 봅니다.</p>' +
-    '<p>지지 ' + y.branchSipsin + '은 ' + SIPSIN_FLOW[y.branchSipsin] + '로 봅니다. ' + y.year + '년은 ' + (stEl.n === brEl.n ? stEl.n + '(' + stEl.h + ') 기운이 위아래로 겹친 해' : stEl.n + ' 기운이 ' + brEl.n + ' 기운 위에 놓인 해') + '입니다.</p>' +
+    '<p><b>핵심 키워드: ' + info.key + '</b> — 천간 ' + y.stemSipsin + josa(y.stemSipsin, '은', '는') + ' ' + SIPSIN_FLOW[y.stemSipsin] + '로 봅니다.</p>' +
+    '<p>지지 ' + y.branchSipsin + josa(y.branchSipsin, '은', '는') + ' ' + SIPSIN_FLOW[y.branchSipsin] + '로 봅니다. ' + y.year + '년은 ' + (stEl.n === brEl.n ? stEl.n + '(' + stEl.h + ') 기운이 위아래로 겹친 해' : stEl.n + ' 기운이 ' + brEl.n + ' 기운 위에 놓인 해') + '입니다.</p>' +
     '<p class="sy-q"><b>스스로에게 던져볼 질문:</b> ' + info.q + '</p>';
 }
 function buildGlossary(r, order){
@@ -1135,11 +1147,46 @@ function buildShareCard(inp, r, rep, opts){
   ctx.fillText("오락·자기성찰 참고용 · 건강·투자·법률 조언이 아닙니다", PAD, H - 50);
   return cv;
 }
+function isIOSLike(){
+  var ua = navigator.userAgent || "";
+  if(/iPad|iPhone|iPod/.test(ua)) return true;
+  return (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
+}
+function showCardOverlay(dataUrl, fname){
+  var prev = document.getElementById("card-overlay");
+  if(prev) prev.remove();
+  var box = document.createElement("div");
+  box.className = "card-overlay";
+  box.id = "card-overlay";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "요약 카드 이미지");
+  box.addEventListener("click", function(e){ if(e.target === box) box.remove(); });
+  var inner = document.createElement("div");
+  inner.className = "co-box";
+  var img = document.createElement("img");
+  img.src = dataUrl;
+  img.alt = "사주 요약 카드";
+  var p = document.createElement("p");
+  p.textContent = "이미지를 길게 눌러 '사진에 저장'을 선택하면 저장돼요. (데스크톱에서는 우클릭 → 이미지 저장)";
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "닫기";
+  btn.addEventListener("click", function(){ box.remove(); });
+  inner.appendChild(img); inner.appendChild(p); inner.appendChild(btn);
+  box.appendChild(inner);
+  document.body.appendChild(box);
+}
 function downloadShareCard(data){
   if(!data) return;
   var inp = data.inp, r = data.r, rep = data.rep;
   var cv = buildShareCard(inp, r, rep);
   var fname = "사주요약카드_" + inp.year + String(inp.month).padStart(2,"0") + String(inp.day).padStart(2,"0") + ".png";
+  if(isIOSLike()){
+    /* iOS Safari ignores <a download> for blob URLs — show the PNG to save via long-press */
+    try{ showCardOverlay(cv.toDataURL("image/png"), fname); }
+    catch(e){ showToast("카드를 만들지 못했어요"); }
+    return;
+  }
   function saveBlob(blob){
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
